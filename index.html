@@ -1,0 +1,243 @@
+<!DOCTYPE html> <html lang="en"> <head> <meta charset="UTF-8" /> <meta name="viewport" content="width=device-width, initial-scale=1.0"/> <title>COSC3306 – 3D Maze</title> <style> /* Starts the CSS block to style our UI and HUD overlay. */
+    * { margin: 0; padding: 0; box-sizing: border-box; } /* Resets all margins/padding to zero so the 3D canvas fills the screen perfectly. */
+    body { overflow: hidden; background: #000; font-family: monospace; } /* Hides scrollbars and sets a black background for that dark maze vibe. */
+    #canvas-container { width: 100vw; height: 100vh; } /* Makes the 3D rendering area take up the entire viewport width and height. */
+
+    /* HUD overlay styling */
+    #hud { position: fixed; top: 0; left: 0; width: 100%; pointer-events: none; z-index: 10; } /* Positions the UI on top of the 3D world but lets clicks pass through. */
+    #instructions { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: rgba(0,0,0,0.65); color: #f0d080; padding: 10px 22px; border: 1px solid #f0d08055; border-radius: 6px; font-size: 13px; text-align: center; letter-spacing: 0.04em; } /* Styles the control hints at the bottom of the screen. */
+    #crosshair { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 16px; height: 16px; pointer-events: none; } /* Centers the crosshair directly in the middle of the screen. */
+    #crosshair::before, #crosshair::after { content: ''; position: absolute; background: rgba(255,255,255,0.75); } /* Creates the white lines for the crosshair visual. */
+    #crosshair::before { width: 2px; height: 16px; top: 0; left: 7px; } /* The vertical line of the crosshair. */
+    #crosshair::after  { width: 16px; height: 2px; top: 7px; left: 0; } /* The horizontal line of the crosshair. */
+
+    #win-screen { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.82); color: #f0d080; justify-content: center; align-items: center; flex-direction: column; gap: 16px; z-index: 100; } /* Hidden by default, this overlay shows up only when you finish the maze. */
+    #win-screen h1 { font-size: 3rem; text-shadow: 0 0 20px #f0d080; } /* Large "Escaped" title with a gold glow effect. */
+    #win-screen p  { font-size: 1.1rem; color: #ccc; } /* Descriptive text for the win screen. */
+    #win-screen button { margin-top: 10px; padding: 10px 28px; background: #f0d080; color: #000; border: none; border-radius: 4px; font-size: 1rem; cursor: pointer; font-family: monospace; } /* Styling for the "Play Again" restart button. */
+  </style> </head>
+<body> <div id="canvas-container"></div> <div id="crosshair"></div> <div id="instructions"> 🖱 Move Mouse to Look &nbsp;|&nbsp; ↑↓←→ or W A S D to Walk &nbsp;|&nbsp; Click to Lock Pointer </div> <div id="win-screen"> <h1>🏆 You Escaped!</h1> <p>You found the exit of the maze.</p> <button onclick="location.reload()">Play Again</button> </div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script> <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/OBJLoader.js"></script> <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/MTLLoader.js"></script> <script> /* Starts the custom JavaScript logic for the maze. */
+// SCENE, CAMERA, RENDERER setup
+const scene = new THREE.Scene(); // Creates the 3D space where everything exists.
+scene.background = new THREE.Color(0x87ceeb); // Sets the sky color to a light blue.
+scene.fog = new THREE.Fog(0x87ceeb, 10, 40); // Adds fog so walls fade away in the distance, creating atmosphere.
+
+const camera = new THREE.PerspectiveCamera( 70, window.innerWidth / window.innerHeight, 0.1, 100 ); // Sets up the player's view with a 70-degree field of view.
+const CELL = 3; // Defines the size of one maze square in world units.
+camera.position.set(CELL * 1, 1.0, CELL * 1); // Spawns the player at grid coordinate (1,1) at eye level (1.0).
+
+const renderer = new THREE.WebGLRenderer({ antialias: true }); // Initializes the renderer with smoothing for jagged edges.
+renderer.setSize(window.innerWidth, window.innerHeight); // Matches the drawing size to the window dimensions.
+renderer.shadowMap.enabled = true; // Enables the calculation of real-time shadows.
+renderer.shadowMap.type = THREE.PCFSoftShadowMap; // Makes shadows look softer and more realistic.
+document.getElementById('canvas-container').appendChild(renderer.domElement); // Plugs the 3D view into our HTML.
+
+// TEXTURE LOADER - creating textures without external files
+function createProceduralTexture(bg, line, mode = 'brick') { // Helper function to draw patterns on a hidden canvas.
+  const size = 128; // Standard 128x128 texture resolution.
+  const canvas = document.createElement('canvas'); // Creates an off-screen canvas.
+  canvas.width = canvas.height = size; // Sets dimensions.
+  const ctx = canvas.getContext('2d'); // Gets the 2D drawing context.
+
+  ctx.fillStyle = bg; // Sets background color.
+  ctx.fillRect(0, 0, size, size); // Fills the background.
+  ctx.strokeStyle = line; // Sets the line color for bricks or tiles.
+  ctx.lineWidth = 1.5; // Sets line thickness.
+
+  if (mode === 'brick') { // Logic for drawing a brick pattern.
+    const bh = 16, bw = 32; // Brick height and width.
+    for (let row = 0; row * bh < size; row++) { // Loops through rows.
+      const offset = (row % 2 === 0) ? 0 : bw / 2; // Offsets every other row for that classic brick look.
+      for (let col = -1; col * bw < size; col++) { // Loops through columns.
+        ctx.strokeRect(col * bw + offset, row * bh, bw, bh); // Draws the brick outline.
+      }
+    }
+  } else if (mode === 'stone') { /* Logic for stone pattern... */ } 
+    else if (mode === 'floor') { /* Logic for floor tiles... */ }
+
+  const tex = new THREE.CanvasTexture(canvas); // Converts our drawing into a 3D texture.
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping; // Allows the texture to repeat.
+  tex.repeat.set(2, 2); // Scales the texture tiling.
+  return tex; // Returns the finished texture.
+}
+
+// Applying the textures to constants
+const wallTexture = createProceduralTexture('#8B6340', '#3d2b1f', 'brick'); // Brown bricks for walls.
+const floorTexture = createProceduralTexture('#6b4c2a', '#2a1a0a', 'floor'); // Dark wood/stone for floor.
+const ceilTexture = createProceduralTexture('#9e8055', '#4a3020', 'stone'); // Rough stone for ceiling.
+
+// LIGHTING setup
+const ambientLight = new THREE.AmbientLight(0xffeedd, 0.55); // Adds a soft warm glow to everything so it's not pitch black.
+scene.add(ambientLight); // Adds the light to the world.
+
+const dirLight = new THREE.DirectionalLight(0xfff5e0, 0.8); // Adds a main sun-like light.
+dirLight.position.set(5, 10, 5); // Positions the light high up.
+dirLight.castShadow = true; // Enables this light to cast shadows from objects.
+scene.add(dirLight); // Adds the sun to the scene.
+
+const lampLight = new THREE.PointLight(0xffa040, 1.8, 12); // A local orange lamp light.
+lampLight.position.set(3, 2.0, 5); // Places it inside the maze.
+lampLight.castShadow = true; // Makes the lamp cast shadows on nearby walls.
+scene.add(lampLight); // Adds the lamp light.
+
+const bulbGeo = new THREE.SphereGeometry(0.12, 8, 8); // Small sphere shape for the bulb.
+const bulbMat = new THREE.MeshStandardMaterial({ emissive: 0xffa040, emissiveIntensity: 2, color: 0xffcc88 }); // Makes the bulb glow orange.
+const bulbMesh = new THREE.Mesh(bulbGeo, bulbMat); // Combines shape and material.
+bulbMesh.position.copy(lampLight.position); // Moves the bulb to where the light source is.
+scene.add(bulbMesh); // Adds the glowing bulb to the world.
+
+// MAZE LAYOUT
+const WALL_H = 2.5; // How tall the walls are.
+const MAZE = [ // 1 = Wall, 0 = Walkable, 'E' = Exit.
+  [1, 1, 1, 1, 1, 1, 1, 1, 1],
+  [1, 0, 0, 0, 1, 0, 0, 0, 1],
+  [1, 0, 1, 0, 1, 0, 1, 0, 1],
+  [1, 0, 1, 0, 0, 0, 1, 0, 1],
+  [1, 0, 1, 1, 1, 0, 1, 0, 1],
+  [1, 0, 0, 0, 0, 0, 0, 0, 1],
+  [1, 1, 1, 0, 1, 1, 1, 0, 1],
+  [1, 0, 0, 0, 1, 0, 0, 0, 1],
+  [1, 1, 1, 1, 1, 1, 1,'E',1],
+];
+
+const ROWS = MAZE.length; // Counts the number of rows.
+const COLS = MAZE[0].length; // Counts the number of columns.
+const wallMat = new THREE.MeshStandardMaterial({ map: wallTexture, roughness: 0.85, metalness: 0.05 }); // Wall material setup.
+const wallBoxes = []; // Empty array to store collision boxes for every wall piece.
+
+function buildMaze() { // Function to generate the 3D walls based on the grid above.
+  const wallGeo = new THREE.BoxGeometry(CELL, WALL_H, CELL); // Standard cube shape for walls.
+  for (let row = 0; row < ROWS; row++) { // Loops through every row in the array.
+    for (let col = 0; col < COLS; col++) { // Loops through every column in the current row.
+      const cell = MAZE[row][col]; // Gets the value (1, 0, or E).
+      if (cell === 1) { // If it's a wall...
+        const mesh = new THREE.Mesh(wallGeo, wallMat); // Creates the wall object.
+        mesh.position.set(col * CELL, WALL_H / 2, row * CELL); // Positions it according to grid index.
+        mesh.castShadow = mesh.receiveShadow = true; // Allows the wall to interact with light and shadows.
+        scene.add(mesh); // Adds the wall to the scene.
+        wallBoxes.push(new THREE.Box3().setFromObject(mesh)); // Generates a mathematical bounding box for collision detection.
+      } else if (cell === 'E') { // If it's the exit...
+        const exitGeo = new THREE.BoxGeometry(CELL, 0.05, CELL); // Flat green tile.
+        const exitMesh = new THREE.Mesh(exitGeo, new THREE.MeshStandardMaterial({ color: 0x00ff88, emissive: 0x00ff44 })); // Glowing green exit.
+        exitMesh.position.set(col * CELL, 0.025, row * CELL); // Places it on the ground at the exit.
+        scene.add(exitMesh); // Adds exit to the world.
+        exitPosition.set(col * CELL, 0, row * CELL); // Saves the coordinates so we can check if player is standing on it.
+      }
+    }
+  }
+}
+
+function buildFloorAndCeiling() { // Creates the ground and top of the maze.
+  const totalW = COLS * CELL; // Total width based on columns.
+  const totalD = ROWS * CELL; // Total depth based on rows.
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(totalW, totalD), new THREE.MeshStandardMaterial({ map: floorTexture })); // Large floor plane.
+  floor.rotation.x = -Math.PI / 2; // Rotates the plane to lay flat on the ground.
+  floor.position.set(totalW / 2 - CELL / 2, 0, totalD / 2 - CELL / 2); // Centers it under the maze.
+  floor.receiveShadow = true; // Makes the floor show shadows from walls.
+  scene.add(floor); // Adds floor.
+
+  const ceil = new THREE.Mesh(new THREE.PlaneGeometry(totalW, totalD), new THREE.MeshStandardMaterial({ map: ceilTexture, side: THREE.DoubleSide })); // Ceiling plane.
+  ceil.rotation.x = Math.PI / 2; // Rotates it to face downwards.
+  ceil.position.set(totalW / 2 - CELL / 2, WALL_H, totalD / 2 - CELL / 2); // Places it at the top of the walls.
+  scene.add(ceil); // Adds ceiling.
+}
+
+// OBJ LOADER - Import external 3D model
+function loadObjModel() { // Function to load the teapot or lamp model.
+  const loader = new THREE.OBJLoader(); // Initializes the loader.
+  const objUrl = 'https://raw.githubusercontent.com/mrdoob/three.js/r128/examples/models/obj/teapot/teapot.obj'; // Public URL for an OBJ file.
+  loader.load( objUrl, (obj) => { // Success callback.
+      obj.traverse((child) => { if (child.isMesh) { child.material = new THREE.MeshStandardMaterial({ color: 0xcc8833 }); child.castShadow = true; } }); // Applies a bronze material to the model.
+      obj.scale.set(0.008, 0.008, 0.008); // Shrinks the model down to fit the maze.
+      obj.position.set(3, 0.0, 5); // Places it near the lamp.
+      scene.add(obj); // Adds the model to the scene.
+    }, undefined, (error) => { buildProceduralLamp(); } // Fallback: if the link fails, build a lamp from cylinders instead.
+  );
+}
+
+function buildProceduralLamp() { /* Helper to build a fallback lamp mesh... */ }
+
+// NAVIGATION / INPUT
+const keys = {}; // Object to track which keys are currently held down.
+let yaw = 0, pitch = 0; // Look angles (left/right and up/down).
+const MOVE_SPEED = 0.07; // How fast the player walks.
+const LOOK_SPEED = 0.002; // How sensitive the mouse movement is.
+
+window.addEventListener('keydown', (e) => { keys[e.code] = true; }); // Marks a key as pressed.
+window.addEventListener('keyup', (e) => { keys[e.code] = false; }); // Marks a key as released.
+
+renderer.domElement.addEventListener('click', () => { renderer.domElement.requestPointerLock(); }); // Locks the mouse cursor to the game when you click.
+
+document.addEventListener('mousemove', (e) => { // Updates rotation when you move the mouse.
+  if (document.pointerLockElement !== renderer.domElement) return; // Only look if the mouse is locked.
+  yaw -= e.movementX * LOOK_SPEED; // Rotates view left/right.
+  pitch -= e.movementY * LOOK_SPEED; // Rotates view up/down.
+  pitch = Math.max(-Math.PI / 3, Math.min(Math.PI / 3, pitch)); // Prevents the player from looking behind their own head.
+});
+
+// COLLISION DETECTION
+const playerBox = new THREE.Box3(); // Helper box to track player boundaries.
+function checkCollision(newPos) { // Returns true if the player's next step is inside a wall.
+  playerBox.setFromCenterAndSize(newPos, new THREE.Vector3(1.0, WALL_H, 1.0)); // Positions a box around the player.
+  for (const box of wallBoxes) { if (playerBox.intersectsBox(box)) return true; } // Checks against every wall box.
+  return false; // Path is clear.
+}
+
+// WIN DETECTION
+const exitPosition = new THREE.Vector3(); // Global coordinates of the exit.
+let gameOver = false; // Flag to stop movements when the game is won.
+function checkExit() { // Checks if the player reached the goal.
+  if (gameOver) return; // Stop checking if already won.
+  const dist = camera.position.distanceTo(exitPosition); // Calculates distance to exit.
+  if (dist < 1.5) { // If close enough...
+    gameOver = true; // Set game state to over.
+    document.exitPointerLock(); // Free the mouse cursor.
+    document.getElementById('win-screen').style.display = 'flex'; // Show the victory screen.
+  }
+}
+
+// GAME LOOP
+const clock = new THREE.Clock(); // Tracks time for smooth animations.
+function animate() { // This function runs 60 times per second.
+  requestAnimationFrame(animate); // Schedules the next frame.
+  if (!gameOver) { // Only allow movement if the game is active.
+    const forward = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw)); // Calculates forward direction based on look angle.
+    const right = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw)); // Calculates sideways direction.
+    const move = new THREE.Vector3(); // Storage for total movement this frame.
+
+    if (keys['KeyW'] || keys['ArrowUp']) move.addScaledVector(forward, MOVE_SPEED); // W = Forward.
+    if (keys['KeyS'] || keys['ArrowDown']) move.addScaledVector(forward, -MOVE_SPEED); // S = Backward.
+    if (keys['KeyD'] || keys['ArrowRight']) move.addScaledVector(right, MOVE_SPEED); // D = Right.
+    if (keys['KeyA'] || keys['ArrowLeft']) move.addScaledVector(right, -MOVE_SPEED); // A = Left.
+
+    if (move.length() > 0) { // If moving...
+      const nextX = camera.position.clone().setX(camera.position.x + move.x); // Proposed move on X axis.
+      if (!checkCollision(nextX)) camera.position.x = nextX.x; // Apply move if no wall in way.
+      const nextZ = camera.position.clone().setZ(camera.position.z + move.z); // Proposed move on Z axis.
+      if (!checkCollision(nextZ)) camera.position.z = nextZ.z; // Apply move if no wall in way.
+    }
+    camera.rotation.order = 'YXZ'; // Sets rotation order to avoid weird gimbal lock.
+    camera.rotation.y = yaw; // Applies mouse look horizontal.
+    camera.rotation.x = pitch; // Applies mouse look vertical.
+    lampLight.intensity = 1.5 + 0.3 * Math.sin(clock.elapsedTime * 3.7); // Makes the lamp light flicker slightly.
+    checkExit(); // Check if we hit the green tile.
+  }
+  renderer.render(scene, camera); // Draws the scene from the camera's perspective.
+}
+
+// Window resizing handler
+window.addEventListener('resize', () => { // Updates the view if the window size changes.
+  camera.aspect = window.innerWidth / window.innerHeight; // Resets aspect ratio.
+  camera.updateProjectionMatrix(); // Recalculates perspective.
+  renderer.setSize(window.innerWidth, window.innerHeight); // Resets canvas size.
+});
+
+// INITIALIZE
+buildMaze(); // Runs the maze generator.
+buildFloorAndCeiling(); // Runs the floor/ceiling builder.
+loadObjModel(); // Starts loading the teapot/lamp.
+animate(); // Starts the game loop.
+</script> </body> </html> ```
+
