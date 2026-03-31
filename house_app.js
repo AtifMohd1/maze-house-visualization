@@ -2,10 +2,11 @@
    COSC 3306 – Introduction to Computer Graphics
    Final Project: Architectural House Visualization (Three.js)
 
-   Team members (edit with your names):
-   • [Student 1]
-   • [Student 2]
-   • [Student 3]
+   Team members 
+   • Atifuddin Mohammed
+   • Abdul Rafay 
+   • Bensin Paul
+   • Yash
 
    POV-Ray textures (submit with project):
    • povray_floor_texture.pov  → render to textures/floor_texture.png (optional)
@@ -611,287 +612,405 @@ makeTree( 14, -4);
 makeTree( 15,  3);
 
 // ================================================================
-//  HOUSE STRUCTURE
-//  Coordinates: house centred near (0, 0, -4)
-//  Width=14, Depth=12, Wall height=3.2
+//  HOUSE STRUCTURE — round hut (closed conical roof)
+//  Walls = ONE partial cylinder (continuous ring, no gaps except door wedge).
+//  Cylinder xz = (r*sin(θ), r*cos(θ)): θ=0 is +Z (door). Old π/2 convention was wrong.
+//  Cone base sits exactly at y = HH (top of wall cylinder).
 // ================================================================
-const HX = 0, HZ = -4;   // house centre
-const HW = 14, HD = 12, HH = 3.2;  // house Width, Depth, Height
-const WT = 0.25;          // wall thickness
+const HX = 0;
+const HZ = -4;
+const HR = 6.2;
+const HH = 3.25;
+const WT = 0.26;
 
-// ── Floor ────────────────────────────────────────────────────
-makeBox(HW, 0.12, HD, matFloor, HX, 0.06, HZ);
+function hutX(r, th) {
+  return HX + r * Math.sin(th);
+}
+function hutZ(r, th) {
+  return HZ + r * Math.cos(th);
+}
 
-// ── Ceiling ──────────────────────────────────────────────────
-makeBox(HW, 0.12, HD, matCeiling, HX, HH + 0.06, HZ);
+const doorGap = 0.85;
+const wallThetaStart = doorGap / 2;
+const wallThetaLen = Math.PI * 2 - doorGap;
 
-// ── Exterior Walls (brick) ────────────────────────────────────
-// Front wall (with doorway gap and window openings)
-// Left portion of front wall (left of door)
-makeBox(5.0, HH, WT, matBrick, HX - 4.25, HH/2, HZ + HD/2);
-// Right portion of front wall (right of door)
-makeBox(5.0, HH, WT, matBrick, HX + 4.25, HH/2, HZ + HD/2);
-// Door lintel above door gap
-makeBox(2.0, 0.35, WT, matBrick, HX, HH - 0.175, HZ + HD/2);
-// Window in front wall (left side) – using glass
-makeBox(1.5, 1.2, WT * 0.5, matGlass, HX - 5.5, 1.8, HZ + HD/2);
-// Window frame left
-makeBox(1.7, 1.4, WT, matBrick, HX - 5.5, 1.8, HZ + HD/2);
-makeBox(1.5, 1.2, WT * 0.5, matGlass, HX - 5.5, 1.8, HZ + HD/2);
+/*
+ * Curved wall: use FrontSide + BackSide meshes (same geometry). A single
+ * FrontSide cylinder culls the inner surface when viewed from inside / through
+ * the door, which looks like random holes or “see-through” walls. BackSide
+ * draws those triangles; together they match a proper cut-out opening.
+ */
+const wallGeo = new THREE.CylinderGeometry(HR, HR, HH, 72, 1, true, wallThetaStart, wallThetaLen);
+const matHutBrickFront = matBrick.clone();
+matHutBrickFront.side = THREE.FrontSide;
+matHutBrickFront.polygonOffset = true;
+matHutBrickFront.polygonOffsetFactor = 1;
+matHutBrickFront.polygonOffsetUnits = 1;
+const matHutBrickBack = matBrick.clone();
+matHutBrickBack.side = THREE.BackSide;
+matHutBrickBack.polygonOffset = true;
+matHutBrickBack.polygonOffsetFactor = 1;
+matHutBrickBack.polygonOffsetUnits = 1;
 
-// Back wall
-makeBox(HW, HH, WT, matBrick, HX, HH/2, HZ - HD/2);
-
-// Left wall (with window)
-makeBox(WT, HH, HD, matBrick, HX - HW/2, HH/2, HZ);
-// Right wall (with window)
-makeBox(WT, HH, HD, matBrick, HX + HW/2, HH/2, HZ);
-
-// Windows on side walls
-[[HX - HW/2, 1.8, HZ - 2],[HX + HW/2, 1.8, HZ - 2]].forEach(([x,y,z]) => {
-  makeBox(WT * 0.4, 1.2, 1.5, matGlass, x, y, z);
-});
-
-// ── Interior partition wall (divides living / bedroom) ────────
-makeBox(WT, HH, 8, matWhite, HX + 1.5, HH/2, HZ - 2);
-// Interior door gap (already open – leave a gap by offsetting wall segments)
-// North half
-makeBox(WT, HH, 3.5, matWhite, HX + 1.5, HH/2, HZ - 5.25);
-// South half (with doorway gap)
-makeBox(WT, HH, 2.5, matWhite, HX + 1.5, HH/2, HZ + 1.25);
-makeBox(WT, 0.4, 1.2, matWhite, HX + 1.5, HH - 0.2, HZ - 0.4); // lintel
-
-// ── Roof (triangular prism via CylinderGeometry with 3 sides) ─
-// Gabled roof: two sloping panels + gable end walls
-// Left slope
-makeBox(8.0, 0.15, HD + 0.3, matRoof,
-  HX - 3.2, HH + 1.5, HZ, 0, 0, -Math.PI/5.5);
-// Right slope
-makeBox(8.0, 0.15, HD + 0.3, matRoof,
-  HX + 3.2, HH + 1.5, HZ, 0, 0, Math.PI/5.5);
-// Ridge beam
-makeBox(0.3, 0.25, HD + 0.3, matRoof, HX, HH + 2.58, HZ);
-// Gable ends (triangles approximated with boxes)
-makeBox(HW + 0.3, 0.15, WT, matBrick, HX, HH + 0.8, HZ + HD/2);
-makeBox(HW + 0.3, 0.15, WT, matBrick, HX, HH + 0.8, HZ - HD/2);
-
-// ── Front Door ───────────────────────────────────────────────
-const doorMat = new THREE.MeshStandardMaterial({ color: 0x3d2b1f, roughness: 0.6 });
-makeBox(0.06, 2.4, 1.1, doorMat, HX - 0.54, 1.2, HZ + HD/2 + 0.01);
-makeBox(0.06, 2.4, 1.1, doorMat, HX + 0.54, 1.2, HZ + HD/2 + 0.01);
-// Door handle
-makeSphere(0.06, 8, 8,
-  new THREE.MeshStandardMaterial({ color: 0xddaa44, roughness: 0.1, metalness: 0.9 }),
-  HX + 0.54 - 0.12, 1.1, HZ + HD/2 + 0.1
+// ── Floor (disc, flush with inner wall) ─────────────────────
+const hutFloor = new THREE.Mesh(
+  new THREE.CylinderGeometry(HR - 0.08, HR - 0.08, 0.12, 56),
+  matFloor
 );
+hutFloor.position.set(HX, 0.06, HZ);
+hutFloor.receiveShadow = true;
+scene.add(hutFloor);
 
-// Doorstep
-makeBox(2.5, 0.12, 0.6, matPath, HX, 0.06, HZ + HD/2 + 0.3);
+// ── Curved wall (two draw passes: no DoubleSide lighting quirks) ──
+const hutWallsFront = new THREE.Mesh(wallGeo, matHutBrickFront);
+hutWallsFront.position.set(HX, HH / 2, HZ);
+hutWallsFront.castShadow = true;
+hutWallsFront.receiveShadow = true;
+scene.add(hutWallsFront);
 
-// ── Chimney ──────────────────────────────────────────────────
-makeBox(1.0, 2.0, 1.0, matBrick, HX - 3, HH + 1.5, HZ - HD/4);
-makeBox(1.2, 0.15, 1.2, matDark, HX - 3, HH + 2.56, HZ - HD/4); // cap
+const hutWallsBack = new THREE.Mesh(wallGeo, matHutBrickBack);
+hutWallsBack.position.set(HX, HH / 2, HZ);
+hutWallsBack.castShadow = true;
+hutWallsBack.receiveShadow = true;
+scene.add(hutWallsBack);
+
+// ── Doorway frame (fills the angular gap edges so the opening reads as a cut-out) ──
+const matDoorFrame = new THREE.MeshStandardMaterial({
+  color: 0x3a2e26,
+  roughness: 0.85,
+  metalness: 0.05,
+  side: THREE.DoubleSide
+});
+(function doorFrameTrims() {
+  const thEdgeL = -doorGap / 2;
+  const thEdgeR = doorGap / 2;
+  const frameThick = 0.14;
+  const frameDepth = 0.42;
+  [thEdgeL, thEdgeR].forEach(function (th) {
+    const xm = Math.sin(th) * (HR - frameDepth * 0.5);
+    const zm = Math.cos(th) * (HR - frameDepth * 0.5);
+    makeBox(frameThick, HH * 0.98, frameDepth, matDoorFrame, HX + xm, HH / 2, HZ + zm, 0, th, 0);
+  });
+})();
+
+// ── Door lintel (beam across top of opening, follows curve chord) ──
+const lintelW = 2 * HR * Math.sin(doorGap / 2) * 1.05;
+makeBox(lintelW, 0.36, WT + 0.12, matBrick, HX, HH - 0.12, HZ + HR * 0.985);
+
+// ── Windows (glass) — angles on cylinder away from door wedge ──
+(function hutWindows() {
+  const winAngles = [Math.PI, Math.PI / 2 + 0.2];
+  winAngles.forEach(function (th) {
+    const xr = HR * Math.sin(th);
+    const zr = HR * Math.cos(th);
+    makeBox(1.05, 1.0, 0.12, matGlass, HX + xr * 0.99, 1.75, HZ + zr * 0.99, 0, th, 0);
+  });
+})();
+
+// ── Interior divider (short wall; DoubleSide so curved-room views don’t cull it) ──
+const matDivider = matWhite.clone();
+matDivider.side = THREE.DoubleSide;
+makeBox(WT * 0.9, HH * 0.72, 7.2, matDivider, HX + 1.2, HH * 0.36, HZ - 1.8);
+
+// ── Conical roof: base radius matches wall HR, slight overhang only ──
+const roofH = 4.2;
+const roofOverhang = 1.04;
+const matRoofHut = matRoof.clone();
+matRoofHut.side = THREE.DoubleSide;
+const hutRoof = new THREE.Mesh(
+  new THREE.ConeGeometry(HR * roofOverhang, roofH, 48),
+  matRoofHut
+);
+/* ConeGeometry: centred vertically; base at y = -roofH/2, apex at +roofH/2 in local space. */
+hutRoof.position.set(HX, HH + roofH / 2, HZ);
+hutRoof.castShadow = true;
+hutRoof.receiveShadow = true;
+scene.add(hutRoof);
+
+// ── Door jambs (edges of wedge at θ ≈ ± doorGap/2) ───────────
+const doorMat = new THREE.MeshStandardMaterial({ color: 0x3d2b1f, roughness: 0.6 });
+const thL = -doorGap / 2 + 0.06;
+const thR = doorGap / 2 - 0.06;
+const doorHalfW = 0.48;
+[thL, thR].forEach(function (th) {
+  const xc = HR * Math.sin(th) * 0.992;
+  const zc = HR * Math.cos(th) * 0.992;
+  makeBox(0.09, 2.32, doorHalfW * 2, doorMat, HX + xc, 1.16, HZ + zc, 0, th, 0);
+});
+makeSphere(
+  0.055,
+  8,
+  8,
+  new THREE.MeshStandardMaterial({ color: 0xddaa44, roughness: 0.1, metalness: 0.9 }),
+  HX + HR * Math.sin(thR) * 0.88,
+  1.1,
+  HZ + HR * Math.cos(thR) * 0.88
+);
+makeBox(lintelW * 0.92, 0.12, 0.75, matPath, HX, 0.06, HZ + HR + 0.28);
+
+// ── Chimney (θ ≈ π, −Z side of hut) ───────────────────────────
+makeBox(0.75, 1.85, 0.75, matBrick, hutX(HR * 0.78, Math.PI + 0.15), HH + 1.55, hutZ(HR * 0.78, Math.PI + 0.15));
+makeBox(0.9, 0.14, 0.9, matDark, hutX(HR * 0.78, Math.PI + 0.15), HH + 2.45, hutZ(HR * 0.78, Math.PI + 0.15));
+
+// Move interior lights to match round layout (declared earlier in file)
+lampLiving.position.set(hutX(3.5, Math.PI), 2.6, hutZ(3.5, Math.PI));
+lampKitchen.position.set(hutX(3.6, 1.05), 2.6, hutZ(3.6, 1.05));
+lampBed.position.set(hutX(2.5, 2.35), 2.4, hutZ(2.5, 2.35));
+lampBed.target.position.set(hutX(2.5, 2.35), 0, hutZ(2.5, 2.35));
 
 // ================================================================
-//  FURNITURE — Living Room (left side of house)
+//  FURNITURE — inside hut (polar coords; keep r < HR − 0.35)
 // ================================================================
+const T_BACK = Math.PI;
+const T_DINE = 1.08;
+const T_BED = 2.35;
 
-// ── Sofa ─────────────────────────────────────────────────────
+// ── Sofa (opposite door, θ = π) ───────────────────────────────
 const sofaMat  = new THREE.MeshStandardMaterial({ color: 0x5b7fa6, roughness: 0.8 });
 const sofaDark = new THREE.MeshStandardMaterial({ color: 0x3a5470, roughness: 0.8 });
-// Seat
-makeBox(3.2, 0.4, 1.0, sofaMat, HX - 3.5, 0.4, HZ + 3.0);
-// Back
-makeBox(3.2, 0.8, 0.2, sofaDark, HX - 3.5, 0.8, HZ + 3.5);
-// Arms
-makeBox(0.2, 0.6, 1.0, sofaDark, HX - 5.05, 0.5, HZ + 3.0);
-makeBox(0.2, 0.6, 1.0, sofaDark, HX - 1.95, 0.5, HZ + 3.0);
-// Cushions
-makeBox(1.4, 0.18, 0.85, new THREE.MeshStandardMaterial({color:0x7aa0c8}), HX - 4.15, 0.61, HZ + 3.0);
-makeBox(1.4, 0.18, 0.85, new THREE.MeshStandardMaterial({color:0x7aa0c8}), HX - 2.75, 0.61, HZ + 3.0);
 
-// ── Coffee Table ──────────────────────────────────────────────
-makeBox(1.8, 0.08, 0.9, matMarble, HX - 3.5, 0.5, HZ + 1.5);
-// Legs
-[[-4.3,1.1],[-2.7,1.1],[-4.3,1.9],[-2.7,1.9]].forEach(([x,z]) =>
-  makeCyl(0.04, 0.04, 0.5, 6, matMetal, x, 0.26, z)
-);
+const T_BIG = T_BACK + 0.30; // move big sofa left (reduces overlap with partition region)
+const rBig = 3.25;
+
+// Small sofa (side cushions): move a bit back.
+const T_SMALL = T_BACK + 0.30; // keep left-shift consistent so side cushions don't hit partition
+const rSmall = 3.55;           // more back (more negative z) while still inside
+
+// Place boxes with local X offsets along the hut tangent direction.
+// With hut param: x=r*sinθ, z=r*cosθ, the tangent unit direction equals (cosθ, -sinθ).
+function sofaXY(r, th, dxLocal) {
+  return {
+    x: hutX(r, th) + dxLocal * Math.cos(th),
+    z: hutZ(r, th) - dxLocal * Math.sin(th)
+  };
+}
+
+// Big sofa main blocks (no local X offsets)
+makeBox(3.2, 0.4, 1.0, sofaMat, hutX(rBig, T_BIG), 0.4, hutZ(rBig, T_BIG), 0, T_BIG, 0);
+makeBox(3.2, 0.8, 0.2, sofaDark, hutX(rBig + 0.32, T_BIG), 0.8, hutZ(rBig + 0.32, T_BIG), 0, T_BIG, 0);
+
+// Side cushions (small sofa pieces) with local X offsets ±1.55
+const sideOff = 1.55;
+const pL = sofaXY(rSmall, T_SMALL, -sideOff);
+const pR = sofaXY(rSmall, T_SMALL, +sideOff);
+makeBox(0.2, 0.6, 1.0, sofaDark, pL.x, 0.5, pL.z, 0, T_SMALL, 0);
+makeBox(0.2, 0.6, 1.0, sofaDark, pR.x, 0.5, pR.z, 0, T_SMALL, 0);
+
+// Top cushions (still "big" sofa visual) with local X offsets ±0.75
+const topOff = 0.75;
+const pTL = sofaXY(rBig, T_BIG, -topOff);
+const pTR = sofaXY(rBig, T_BIG, +topOff);
+makeBox(1.4, 0.18, 0.85, new THREE.MeshStandardMaterial({ color: 0x7aa0c8 }), pTL.x, 0.61, pTL.z, 0, T_BIG, 0);
+makeBox(1.4, 0.18, 0.85, new THREE.MeshStandardMaterial({ color: 0x7aa0c8 }), pTR.x, 0.61, pTR.z, 0, T_BIG, 0);
+
+// ── Coffee table (closer to door) ─────────────────────────────
+const rCoffee = 2.45;
+const cx = hutX(rCoffee, T_BACK);
+const cz = hutZ(rCoffee, T_BACK);
+makeBox(1.8, 0.08, 0.9, matMarble, cx, 0.5, cz);
+[[-0.85,-0.38],[0.85,-0.38],[-0.85,0.38],[0.85,0.38]].forEach(function (o) {
+  makeCyl(0.04, 0.04, 0.5, 6, matMetal, cx + o[0], 0.26, cz + o[1]);
+});
 
 // ── Armchair ─────────────────────────────────────────────────
 const chairMat = new THREE.MeshStandardMaterial({ color: 0xe8c86a, roughness: 0.8 });
-makeBox(0.85, 0.35, 0.75, chairMat, HX - 5.8, 0.35, HZ + 1.2);
-makeBox(0.85, 0.65, 0.12, chairMat, HX - 5.8, 0.65, HZ + 1.58);
-makeBox(0.12, 0.55, 0.75, chairMat, HX - 6.2, 0.55, HZ + 1.2);
-makeBox(0.12, 0.55, 0.75, chairMat, HX - 5.4, 0.55, HZ + 1.2);
+const T_CHAIR = T_BACK + 0.42;
+const rChair = 4.0;
+const ax = hutX(rChair, T_CHAIR);
+const az = hutZ(rChair, T_CHAIR);
+makeBox(0.85, 0.35, 0.75, chairMat, ax, 0.35, az);
+makeBox(0.85, 0.65, 0.12, chairMat, ax, 0.65, az + 0.32);
+makeBox(0.12, 0.55, 0.75, chairMat, ax - 0.42, 0.55, az);
+makeBox(0.12, 0.55, 0.75, chairMat, ax + 0.42, 0.55, az);
 
-// ── Floor Lamp ────────────────────────────────────────────────
-makeCyl(0.04, 0.08, 1.8, 8, matMetal, HX - 5.5, 0.9, HZ + 3.8);
+// ── Floor lamp ────────────────────────────────────────────────
+const T_LAMP = T_BACK - 0.32;
+const rLamp = 3.95;
+makeCyl(0.04, 0.08, 1.8, 8, matMetal, hutX(rLamp, T_LAMP), 0.9, hutZ(rLamp, T_LAMP));
 makeCyl(0.25, 0.18, 0.35, 12,
   new THREE.MeshStandardMaterial({color:0xfff8e8, emissive:0xffc060, emissiveIntensity:0.8}),
-  HX - 5.5, 1.85, HZ + 3.8
+  hutX(rLamp, T_LAMP), 1.85, hutZ(rLamp, T_LAMP)
 );
 
-// ── Bookshelf (against back wall) ────────────────────────────
-makeBox(2.0, 2.8, 0.35, matOak, HX - 5.5, 1.4, HZ - 5.7);
-// Shelves
-[0.55, 1.1, 1.7, 2.3].forEach(sy =>
-  makeBox(1.9, 0.06, 0.32, matOak, HX - 5.5, sy, HZ - 5.7)
-);
-// Books (colourful boxes)
+// ── Bookshelf (back wall) ─────────────────────────────────────
+const rBook = 5.25;
+const bx = hutX(rBook, T_BACK);
+const bz = hutZ(rBook, T_BACK);
+makeBox(2.0, 2.8, 0.35, matOak, bx, 1.4, bz);
+[0.55, 1.1, 1.7, 2.3].forEach(function (sy) {
+  makeBox(1.9, 0.06, 0.32, matOak, bx, sy, bz);
+});
 const bookColors = [0xc0392b, 0x2980b9, 0x27ae60, 0xf39c12, 0x8e44ad];
 for (let b = 0; b < 5; b++) {
   makeBox(0.12, 0.34, 0.25,
     new THREE.MeshStandardMaterial({color: bookColors[b]}),
-    HX - 6.1 + b * 0.3, 0.88, HZ - 5.7
+    bx - 0.75 + b * 0.3, 0.88, bz
   );
   makeBox(0.12, 0.34, 0.25,
     new THREE.MeshStandardMaterial({color: bookColors[(b+2)%5]}),
-    HX - 6.1 + b * 0.3, 1.44, HZ - 5.7
+    bx - 0.75 + b * 0.3, 1.44, bz
   );
 }
 
 // ── Vase on coffee table ──────────────────────────────────────
 makeCyl(0.09, 0.12, 0.28, 12,
   new THREE.MeshStandardMaterial({color:0x2c7bb6, roughness:0.3, metalness:0.1}),
-  HX - 3.5, 0.68, HZ + 1.5
+  cx, 0.68, cz
 );
-// Flower in vase
 makeSphere(0.12, 8, 6,
   new THREE.MeshStandardMaterial({color:0xff6b6b}),
-  HX - 3.5, 0.90, HZ + 1.5
+  cx, 0.90, cz
 );
 
-// ── TV / Screen on wall ───────────────────────────────────────
-makeBox(2.5, 1.4, 0.08,
-  new THREE.MeshStandardMaterial({color:0x0a0a0a, roughness:0.2}),
-  HX - 3.5, 1.8, HZ - 5.6
-);
-// Screen glow
-makeBox(2.3, 1.2, 0.05,
-  new THREE.MeshStandardMaterial({
-    color:0x223355, emissive:0x112244, emissiveIntensity:0.8
-  }),
-  HX - 3.5, 1.8, HZ - 5.55
-);
+// ── TV (θ = π, −Z wall; Three.js: x=sin θ, z=cos θ) ───────────
+(function tvOnHutWall() {
+  const inset = 0.1;
+  const r = HR - inset;
+  const th = Math.PI;
+  const xr = r * Math.sin(th);
+  const zr = r * Math.cos(th);
+  const matTv = new THREE.MeshStandardMaterial({ color: 0x0a0a0a, roughness: 0.2, side: THREE.DoubleSide });
+  const matTvGlow = new THREE.MeshStandardMaterial({
+    color: 0x223355,
+    emissive: 0x112244,
+    emissiveIntensity: 0.8,
+    side: THREE.DoubleSide
+  });
+  makeBox(2.5, 1.4, 0.08, matTv, HX + xr, 1.8, HZ + zr, 0, th, 0);
+  makeBox(2.3, 1.2, 0.05, matTvGlow, HX + xr * 1.004, 1.8, HZ + zr * 1.004, 0, th, 0);
+})();
 
-// ── Paintings on wall ─────────────────────────────────────────
-[0, 1, 2].forEach((i) => {
-  const tex = createPaintingTexture(i);
-  makeBox(1.0, 0.75, 0.05,
-    new THREE.MeshStandardMaterial({map: tex}),
-    HX - 6.7, 2.0, HZ - 2 + i * 2.5
-  );
-  // Gold frame
-  makeBox(1.12, 0.87, 0.03,
-    new THREE.MeshStandardMaterial({color:0xc8960c, roughness:0.2, metalness:0.7}),
-    HX - 6.72, 2.0, HZ - 2 + i * 2.5
-  );
+// ── Paintings (arc around back wall) ──────────────────────────
+(function paintingsOnHutWall() {
+  const inset = 0.09;
+  const r = HR - inset;
+  [Math.PI - 0.38, Math.PI, Math.PI + 0.38].forEach(function (th, i) {
+    const xr = r * Math.sin(th);
+    const zr = r * Math.cos(th);
+    const tex = createPaintingTexture(i);
+    makeBox(1.0, 0.75, 0.05,
+      new THREE.MeshStandardMaterial({ map: tex, side: THREE.DoubleSide }),
+      HX + xr, 2.0, HZ + zr, 0, th, 0
+    );
+    makeBox(1.12, 0.87, 0.03,
+      new THREE.MeshStandardMaterial({
+        color: 0xc8960c,
+        roughness: 0.2,
+        metalness: 0.7,
+        side: THREE.DoubleSide
+      }),
+      HX + xr * 1.006, 2.0, HZ + zr * 1.006, 0, th, 0
+    );
+  });
+})();
+
+// ================================================================
+//  Kitchen / dining (θ ~ 1.0 rad, away from door θ≈0)
+// ================================================================
+const rDine = 3.75;
+const tx = hutX(rDine, T_DINE);
+const tz = hutZ(rDine, T_DINE);
+makeBox(2.0, 0.08, 1.0, matMarble, tx, 0.78, tz);
+[[-0.75,-0.42],[0.75,-0.42],[-0.75,0.42],[0.75,0.42]].forEach(function (o) {
+  makeCyl(0.05, 0.05, 0.78, 6, matOak, tx + o[0], 0.39, tz + o[1]);
 });
 
-// ================================================================
-//  FURNITURE — Kitchen / Dining (right side)
-// ================================================================
-
-// ── Dining Table ──────────────────────────────────────────────
-makeBox(2.2, 0.08, 1.1, matMarble, HX + 4.5, 0.78, HZ + 2.0);
-// Table legs
-[[3.5,1.5],[5.5,1.5],[3.5,2.5],[5.5,2.5]].forEach(([x,z]) =>
-  makeCyl(0.05, 0.05, 0.78, 6, matOak, x, 0.39, z)
-);
-
-// ── Dining Chairs (4 around table) ───────────────────────────
 const dChairColors = [0xd35400, 0xe67e22, 0xd35400, 0xe67e22];
-[[4.5,0.8],[4.5,3.2],[3.2,2.0],[5.8,2.0]].forEach(([x,z], i) => {
+const chairRs = [3.15, 3.15, 4.35, 4.35];
+const chairTs = [T_DINE - 0.22, T_DINE + 0.22, T_DINE - 0.18, T_DINE + 0.18];
+chairRs.forEach(function (rr, i) {
   const dc = new THREE.MeshStandardMaterial({color: dChairColors[i], roughness:0.7});
-  makeBox(0.55, 0.06, 0.55, dc, x, 0.46, z);
-  makeBox(0.55, 0.6, 0.06, dc, x, 0.76, z + (i<2? 0.25*(i===0?1:-1): 0));
-  [[x-0.22, z-0.22],[x+0.22, z-0.22],[x-0.22, z+0.22],[x+0.22, z+0.22]].forEach(([lx,lz]) =>
-    makeCyl(0.025, 0.025, 0.46, 6, matOak, lx, 0.23, lz)
-  );
+  const qx = hutX(rr, chairTs[i]);
+  const qz = hutZ(rr, chairTs[i]);
+  makeBox(0.52, 0.06, 0.52, dc, qx, 0.46, qz);
+  makeBox(0.52, 0.55, 0.06, dc, qx, 0.74, qz + (i < 2 ? (i === 0 ? 0.22 : -0.22) : 0));
+  [[-0.2,-0.2],[0.2,-0.2],[-0.2,0.2],[0.2,0.2]].forEach(function (o) {
+    makeCyl(0.025, 0.025, 0.46, 6, matOak, qx + o[0], 0.23, qz + o[1]);
+  });
 });
 
-// ── Kitchen Counter ───────────────────────────────────────────
-makeBox(5.0, 0.1, 0.7, matMarble, HX + 4.2, 0.95, HZ - 4.5);
-makeBox(5.0, 0.92, 0.7,
+const rKit = 4.95;
+const kx = hutX(rKit, T_DINE + 0.08);
+const kz = hutZ(rKit, T_DINE + 0.08);
+makeBox(3.2, 0.1, 0.65, matMarble, kx, 0.95, kz);
+makeBox(3.2, 0.88, 0.65,
   new THREE.MeshStandardMaterial({color:0xfafafa, roughness:0.8}),
-  HX + 4.2, 0.46, HZ - 4.5
+  kx, 0.46, kz
 );
-// Upper cabinets
-makeBox(5.0, 0.8, 0.4,
+makeBox(3.0, 0.75, 0.38,
   new THREE.MeshStandardMaterial({color:0xf5f0e8, roughness:0.7}),
-  HX + 4.2, 2.4, HZ - 4.7
+  kx, 2.35, kz - 0.12
 );
-// Sink (dark box cutout look)
-makeBox(0.6, 0.08, 0.45,
+makeBox(0.55, 0.08, 0.42,
   new THREE.MeshStandardMaterial({color:0xbbbbcc, roughness:0.2, metalness:0.7}),
-  HX + 5.5, 0.97, HZ - 4.5
+  kx + 0.9, 0.97, kz
 );
-// Faucet
-makeCyl(0.025, 0.025, 0.25, 6, matMetal, HX + 5.5, 1.12, HZ - 4.25);
-makeBox(0.18, 0.025, 0.025, matMetal, HX + 5.5, 1.25, HZ - 4.33);
+makeCyl(0.025, 0.025, 0.25, 6, matMetal, kx + 0.9, 1.12, kz + 0.28);
+makeBox(0.18, 0.025, 0.025, matMetal, kx + 0.9, 1.25, kz + 0.2);
 
-// ── Refrigerator ──────────────────────────────────────────────
-makeBox(0.8, 1.85, 0.7,
+makeBox(0.75, 1.8, 0.65,
   new THREE.MeshStandardMaterial({color:0xd0d0d8, roughness:0.3, metalness:0.5}),
-  HX + 6.4, 0.93, HZ - 4.7
+  hutX(5.1, T_DINE - 0.15), 0.9, hutZ(5.1, T_DINE - 0.15)
 );
 
-// ── Overhead kitchen lamp ─────────────────────────────────────
 makeCyl(0.28, 0.22, 0.2, 10,
   new THREE.MeshStandardMaterial({color:0xffffff, emissive:0xffffcc, emissiveIntensity:0.6}),
-  HX + 4, 2.85, HZ - 3.5
+  hutX(4.2, T_DINE), 2.85, hutZ(4.2, T_DINE)
 );
 
 // ================================================================
-//  BEDROOM (right of partition wall, far section)
+//  Bedroom (polar; θ = T_BED, keep r < HR − 0.4)
 // ================================================================
-
-// ── Bed ───────────────────────────────────────────────────────
-// Bed frame
-makeBox(2.0, 0.2, 2.8, matOak, HX + 4.5, 0.15, HZ - 3.5);
-// Mattress
-makeBox(1.9, 0.35, 2.6,
+const rBed = 3.35;
+const bedCx = hutX(rBed, T_BED);
+const bedCz = hutZ(rBed, T_BED);
+makeBox(1.85, 0.2, 2.45, matOak, bedCx, 0.15, bedCz);
+makeBox(1.75, 0.32, 2.35,
   new THREE.MeshStandardMaterial({color:0xfafafa, roughness:1}),
-  HX + 4.5, 0.48, HZ - 3.5
+  bedCx, 0.46, bedCz
 );
-// Headboard
-makeBox(2.0, 0.9, 0.12, matOak, HX + 4.5, 0.6, HZ - 4.85);
-// Pillow
-makeBox(0.7, 0.14, 0.55,
+const hbZ = bedCz - 1.22;
+makeBox(1.85, 0.85, 0.12, matOak, bedCx, 0.58, hbZ);
+makeBox(0.65, 0.12, 0.5,
   new THREE.MeshStandardMaterial({color:0xe8e0f0, roughness:0.95}),
-  HX + 3.9, 0.72, HZ - 4.55
+  bedCx - 0.48, 0.7, hbZ + 0.35
 );
-makeBox(0.7, 0.14, 0.55,
+makeBox(0.65, 0.12, 0.5,
   new THREE.MeshStandardMaterial({color:0xf0e8e8, roughness:0.95}),
-  HX + 5.1, 0.72, HZ - 4.55
+  bedCx + 0.48, 0.7, hbZ + 0.35
 );
-// Duvet
-makeBox(1.8, 0.18, 1.8,
+makeBox(1.65, 0.16, 1.55,
   new THREE.MeshStandardMaterial({color:0xb5cfe0, roughness:1}),
-  HX + 4.5, 0.68, HZ - 2.8
+  bedCx, 0.66, bedCz + 0.35
 );
 
-// ── Bedside Table ─────────────────────────────────────────────
-makeBox(0.55, 0.6, 0.45, matOak, HX + 5.8, 0.3, HZ - 4.5);
-makeBox(0.6, 0.06, 0.5, matOak, HX + 5.8, 0.63, HZ - 4.5);
-// Bedside lamp
-makeCyl(0.06, 0.06, 0.4, 8, matMetal, HX + 5.8, 0.85, HZ - 4.5);
-makeCyl(0.18, 0.12, 0.22, 10,
+const sideX = bedCx + 1.15;
+const sideZ = bedCz - 0.15;
+makeBox(0.5, 0.58, 0.42, matOak, sideX, 0.29, sideZ);
+makeBox(0.55, 0.06, 0.48, matOak, sideX, 0.61, sideZ);
+makeCyl(0.06, 0.06, 0.38, 8, matMetal, sideX, 0.82, sideZ);
+makeCyl(0.16, 0.11, 0.2, 10,
   new THREE.MeshStandardMaterial({color:0xfff5e0, emissive:0xffcc80, emissiveIntensity:0.7}),
-  HX + 5.8, 1.07, HZ - 4.5
+  sideX, 1.03, sideZ
 );
 
-// ── Wardrobe ──────────────────────────────────────────────────
-makeBox(2.2, 2.5, 0.6, matOak, HX + 4.5, 1.25, HZ - 5.65);
-// Wardrobe handles
-makeCyl(0.03, 0.03, 0.3, 6, matMetal, HX + 3.65, 1.4, HZ - 5.37, Math.PI/2, 0, 0);
-makeCyl(0.03, 0.03, 0.3, 6, matMetal, HX + 5.35, 1.4, HZ - 5.37, Math.PI/2, 0, 0);
+const rWard = 5.05;
+const wx = hutX(rWard, T_BED);
+const wz = hutZ(rWard, T_BED);
+const cB = Math.cos(T_BED);
+const sB = Math.sin(T_BED);
+makeBox(1.9, 2.4, 0.52, matOak, wx, 1.22, wz, 0, T_BED, 0);
+makeCyl(0.03, 0.03, 0.28, 6, matMetal, wx + 0.52 * cB, 1.36, wz - 0.52 * sB, Math.PI / 2, T_BED, 0);
+makeCyl(0.03, 0.03, 0.28, 6, matMetal, wx - 0.52 * cB, 1.36, wz + 0.52 * sB, Math.PI / 2, T_BED, 0);
 
-// ── Mirror ────────────────────────────────────────────────────
-makeBox(0.04, 1.2, 0.7, matGlass, HX + 6.8, 1.5, HZ - 3.2);
-makeBox(0.02, 1.3, 0.8,
+const thMir = T_BED - 0.55;
+const mirR = HR - 0.12;
+const mirX = mirR * Math.sin(thMir);
+const mirZ = mirR * Math.cos(thMir);
+makeBox(0.04, 1.15, 0.62, matGlass, HX + mirX * 0.99, 1.48, HZ + mirZ * 0.99, 0, thMir, 0);
+makeBox(0.02, 1.25, 0.72,
   new THREE.MeshStandardMaterial({color:0x8B6914, roughness:0.3, metalness:0.5}),
-  HX + 6.82, 1.5, HZ - 3.2
+  HX + mirX * 0.985, 1.48, HZ + mirZ * 0.985, 0, thMir, 0
 );
 
 // ================================================================
@@ -1069,7 +1188,70 @@ requestAnimationFrame(function () {
 
 // Camera move direction helpers
 const moveDir = new THREE.Vector3();
-const camDir  = new THREE.Vector3();
+const camDir = new THREE.Vector3();
+const prevCamXZ = new THREE.Vector3();
+
+/** Door wedge centered at θ = 0 (+Z), same as CylinderGeometry start gap. */
+function isInDoorGap(theta) {
+  let a = theta;
+  const twoPi = Math.PI * 2;
+  while (a > Math.PI) a -= twoPi;
+  while (a < -Math.PI) a += twoPi;
+  return Math.abs(a) < doorGap / 2;
+}
+
+/**
+ * Horizontal collision with the round hut shell (same HR / doorGap as geometry).
+ * Door wedge: no radial block so you can walk through the opening.
+ */
+const PLAYER_COLLISION_R = 0.42;
+
+function resolveHutWallXZ(pos, prev) {
+  const dx = pos.x - HX;
+  const dz = pos.z - HZ;
+  const d = Math.hypot(dx, dz);
+  const theta = Math.atan2(dx, dz);
+  if (isInDoorGap(theta)) return;
+
+  const R_IN = HR - PLAYER_COLLISION_R;
+  const R_OUT = HR + PLAYER_COLLISION_R;
+  const pd = Math.hypot(prev.x - HX, prev.z - HZ);
+
+  if (d > R_IN && d < R_OUT) {
+    if (pd <= HR) {
+      const s = R_IN / d;
+      pos.x = HX + dx * s;
+      pos.z = HZ + dz * s;
+    } else {
+      const s = R_OUT / d;
+      pos.x = HX + dx * s;
+      pos.z = HZ + dz * s;
+    }
+  }
+}
+
+/** Interior partition wall (same placement as makeBox divider). */
+const PART_CX = HX + 1.2;
+const PART_HALF_W = WT * 0.45;
+const PART_HALF_D = 3.6;
+const PART_Z = HZ - 1.8;
+
+function resolvePartitionXZ(pos) {
+  const minX = PART_CX - PART_HALF_W - PLAYER_COLLISION_R;
+  const maxX = PART_CX + PART_HALF_W + PLAYER_COLLISION_R;
+  const minZ = PART_Z - PART_HALF_D - PLAYER_COLLISION_R;
+  const maxZ = PART_Z + PART_HALF_D + PLAYER_COLLISION_R;
+  if (pos.x < minX || pos.x > maxX || pos.z < minZ || pos.z > maxZ) return;
+  const dl = pos.x - minX;
+  const dr = maxX - pos.x;
+  const db = pos.z - minZ;
+  const df = maxZ - pos.z;
+  const m = Math.min(dl, dr, db, df);
+  if (m === dl) pos.x = minX;
+  else if (m === dr) pos.x = maxX;
+  else if (m === db) pos.z = minZ;
+  else pos.z = maxZ;
+}
 
 function updateCamera(dt) {
   if (!sceneActive) return;
@@ -1079,6 +1261,8 @@ function updateCamera(dt) {
   camera.rotation.order = 'YXZ';
   camera.rotation.y = yaw;
   camera.rotation.x = pitch;
+
+  prevCamXZ.set(camera.position.x, 0, camera.position.z);
 
   moveDir.set(0, 0, 0);
   if (keys['KeyW'] || keys['ArrowUp'])    moveDir.z -= 1;
@@ -1099,9 +1283,10 @@ function updateCamera(dt) {
     camera.position.addScaledVector(right,   moveDir.x * speed * dt);
   }
 
-  // Keep eye height at 1.7m
+  resolveHutWallXZ(camera.position, prevCamXZ);
+  resolvePartitionXZ(camera.position);
+
   camera.position.y = 1.7;
-  // Clamp within a wide boundary
   camera.position.x = Math.max(-22, Math.min(22, camera.position.x));
   camera.position.z = Math.max(-16, Math.min(15, camera.position.z));
 }
